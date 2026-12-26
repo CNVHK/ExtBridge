@@ -40,10 +40,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -385,6 +387,243 @@ private fun MirrorLayoutVisualCard(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Visual dual-screen arrangement & mouse edge auto-crossing selector for DeX mode.
+ * Positions represent where the phone/tablet internal screen [2] sits relative to external monitor [1]:
+ * 0 = Off (manual only), 1 = Bottom, 2 = Left, 3 = Right, 4 = Top.
+ */
+@Composable
+fun DexDualScreenArrangeCard(
+    selectedPos: Int,
+    onSelectPos: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = MiuixTheme.colorScheme.primary
+    val options = remember {
+        listOf(
+            0 to "关闭",
+            1 to "下侧",
+            2 to "左侧",
+            3 to "右侧",
+            4 to "上侧",
+        )
+    }
+    val activeRuleDesc = when (selectedPos) {
+        1 -> "外接屏底边 ⇅ 本机屏顶边自动跨屏，物理键盘焦点同步跟随"
+        2 -> "外接屏左边 ⇄ 本机屏右边自动跨屏，物理键盘焦点同步跟随"
+        3 -> "外接屏右边 ⇄ 本机屏左边自动跨屏，物理键盘焦点同步跟随"
+        4 -> "外接屏顶边 ⇅ 本机屏底边自动跨屏，物理键盘焦点同步跟随"
+        else -> "仅通过 Dock、主控台磁贴或广播手动切换键鼠归属屏"
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "本机屏相对外接屏方位",
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurfaceContainer,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "鼠标移至拼接边缘轻推即可自动跨屏",
+                    fontSize = 11.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (selectedPos != 0) accent.copy(alpha = 0.14f)
+                        else MiuixTheme.colorScheme.secondaryContainer,
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = if (selectedPos != 0) "已启用" else "手动模式",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selectedPos != 0) accent else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Interactive dual-screen relative layout schematic
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(128.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+                .border(1.dp, MiuixTheme.colorScheme.dividerLine, RoundedCornerShape(12.dp))
+                .padding(10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val extBox: @Composable (Modifier) -> Unit = { mod ->
+                Box(
+                    modifier = mod
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accent.copy(alpha = 0.20f))
+                        .border(1.6.dp, accent, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "外接屏 1",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                    )
+                }
+            }
+            val phoneBox: @Composable (Modifier) -> Unit = { mod ->
+                val phoneColor = if (selectedPos != 0) HyperPurple else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                Box(
+                    modifier = mod
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(phoneColor.copy(alpha = if (selectedPos != 0) 0.18f else 0.10f))
+                        .border(
+                            width = if (selectedPos != 0) 1.5.dp else 1.dp,
+                            color = phoneColor.copy(alpha = if (selectedPos != 0) 0.9f else 0.45f),
+                            shape = RoundedCornerShape(8.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "本机屏 2",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = phoneColor,
+                    )
+                }
+            }
+
+            when (selectedPos) {
+                1 -> {
+                    // Phone below external monitor
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        extBox(Modifier.width(136.dp).height(58.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
+                        phoneBox(Modifier.width(86.dp).height(34.dp))
+                    }
+                }
+                4 -> {
+                    // Phone above external monitor
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        phoneBox(Modifier.width(86.dp).height(34.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
+                        extBox(Modifier.width(136.dp).height(58.dp))
+                    }
+                }
+                2 -> {
+                    // Phone on left of external monitor
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        phoneBox(Modifier.width(68.dp).height(48.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
+                        extBox(Modifier.width(132.dp).height(72.dp))
+                    }
+                }
+                3 -> {
+                    // Phone on right of external monitor
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        extBox(Modifier.width(132.dp).height(72.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
+                        phoneBox(Modifier.width(68.dp).height(48.dp))
+                    }
+                }
+                else -> {
+                    // Disabled / manual toggle only
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        extBox(Modifier.width(116.dp).height(64.dp))
+                        Text(
+                            text = "×",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f),
+                        )
+                        phoneBox(Modifier.width(68.dp).height(46.dp))
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            options.forEach { (posVal, label) ->
+                val active = (selectedPos == posVal)
+                TextButton(
+                    text = label,
+                    onClick = { onSelectPos(posVal) },
+                    colors = if (active) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
+                    insideMargin = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            text = activeRuleDesc,
+            fontSize = 11.5.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
 }

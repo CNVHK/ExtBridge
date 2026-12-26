@@ -122,6 +122,11 @@ fun DiagnosticsSheet(
                     },
                 )
                 DiagDivider()
+                DiagRow(
+                    "DeX 鼠标贴边跨屏",
+                    if (status.connected) BridgeClient.dexEdgePosLabel(status.dexEdgePos) else "--",
+                )
+                DiagDivider()
                 val injectBlocked = status.connected && status.injectStatus == -1
                 DiagRow(
                     "输入注入权限",

@@ -78,6 +78,7 @@ public class BridgeClient {
         public int mirY = 0;
         public int mirW = 0;
         public int mirH = 0;
+        public int dexEdgePos = 0;
     }
 
     public static class MirrorTelemetry {
@@ -248,6 +249,9 @@ public class BridgeClient {
                     st.mirY = reply.readInt();
                     st.mirW = reply.readInt();
                     st.mirH = reply.readInt();
+                }
+                if (reply.dataAvail() >= 4) {
+                    st.dexEdgePos = reply.readInt();
                 }
             }
         } catch (Throwable ignored) {
@@ -944,6 +948,12 @@ public class BridgeClient {
     public static final int MIRROR_SIDE_ALIGN_RIGHT = 2;
     public static final int MIRROR_SIDE_CENTER_DUAL = 3;
 
+    public static final int DEX_EDGE_OFF = 0;
+    public static final int DEX_EDGE_BOTTOM = 1;
+    public static final int DEX_EDGE_LEFT = 2;
+    public static final int DEX_EDGE_RIGHT = 3;
+    public static final int DEX_EDGE_TOP = 4;
+
     public static final String DEFAULT_MIRROR_PRESETS = "clock,battery,wifi,bt,audio,media,screendim";
 
     public static final String[] MIRROR_THEME_KEYS = {
@@ -1130,6 +1140,31 @@ public class BridgeClient {
         if (sideMode == MIRROR_SIDE_ALIGN_RIGHT) return "靠右/靠下 · 融合大边栏";
         if (sideMode == MIRROR_SIDE_CENTER_DUAL) return "主屏居中 · 双信息条";
         return "靠左/靠上 · 融合大边栏";
+    }
+
+    public static String dexEdgePosLabel(int pos) {
+        if (pos == DEX_EDGE_BOTTOM) return "本机在下侧";
+        if (pos == DEX_EDGE_LEFT) return "本机在左侧";
+        if (pos == DEX_EDGE_RIGHT) return "本机在右侧";
+        if (pos == DEX_EDGE_TOP) return "本机在上侧";
+        return "关闭（仅手动切换）";
+    }
+
+    public static int setDexEdgePos(int pos) {
+        IBinder b = getService();
+        if (b == null) return -1;
+        Parcel d = obtainInterfaceParcel();
+        Parcel r = Parcel.obtain();
+        try {
+            d.writeInt(pos);
+            b.transact(45, d, r, 0);
+            return r.readInt();
+        } catch (Throwable ignored) {
+            return -1;
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
     }
 
     public static int setMirrorSideMode(int mode) {

@@ -122,6 +122,15 @@ public class ControlReceiver extends BroadcastReceiver {
                     int next = BridgeClient.setMirrorSideMode(sideMode);
                     BridgeService.refreshFromReceiver(appCtx);
                     toastAsync(appCtx, "镜像边栏：" + BridgeClient.mirrorSideModeLabel(next));
+                } else if ("com.extbridge.helper.SET_DEX_EDGE".equals(act)) {
+                    int edgePos = copy.hasExtra("edge")
+                            ? copy.getIntExtra("edge", -1)
+                            : (copy.hasExtra("pos") ? copy.getIntExtra("pos", -1) : copy.getIntExtra("mode", -1));
+                    int next = BridgeClient.setDexEdgePos(edgePos);
+                    BridgeService.refreshFromReceiver(appCtx);
+                    if (next >= 0) {
+                        toastAsync(appCtx, "双屏贴边跨屏：" + BridgeClient.dexEdgePosLabel(next));
+                    }
                 } else if ("com.extbridge.helper.SPLIT_ACTION".equals(act)) {
                     int splitAct = copy.getIntExtra("action", BridgeClient.SPLIT_TOGGLE_QUICK);
                     int arg = copy.getIntExtra("arg", 0);

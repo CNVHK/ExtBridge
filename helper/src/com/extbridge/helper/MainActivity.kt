@@ -73,6 +73,7 @@ import com.extbridge.helper.ui.ActivationSheet
 import com.extbridge.helper.ui.CustomMirrorColorDialog
 import com.extbridge.helper.ui.CustomResolutionDialog
 import com.extbridge.helper.ui.DevOptionsGuideDialog
+import com.extbridge.helper.ui.DexDualScreenArrangeCard
 import com.extbridge.helper.ui.DiagnosticsSheet
 import com.extbridge.helper.ui.EdidAndRefreshSheet
 import com.extbridge.helper.ui.ExtHyperTheme
@@ -193,6 +194,7 @@ class MainActivity : ComponentActivity() {
     private var selFps by mutableFloatStateOf(60f)
     private var selRot by mutableIntStateOf(0)
     private var selPhysModeId by mutableIntStateOf(-1)
+    private var dexEdgePos by mutableIntStateOf(0)
     private var physNotice by mutableStateOf("")
     private var initedFromDaemon = false
     private var suppressDaemonSyncUntilMs = 0L
@@ -543,6 +545,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (syncAllowed) {
                         mirrorSideMode = st.mirrorSideMode
+                        dexEdgePos = st.dexEdgePos.coerceIn(0, 4)
                     }
                     if (st.physW > 0 && st.physH > 0) {
                         lastPhysW = st.physW
@@ -966,9 +969,10 @@ class MainActivity : ComponentActivity() {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val routeExt = st.connected && st.inputToExt == 1
+            val autoCrossTag = if (st.mirrorMode == BridgeClient.MIRROR_MODE_DEX && dexEdgePos != BridgeClient.DEX_EDGE_OFF) " · 贴边跨屏" else ""
             HyperBentoTile(
                 title = "键鼠路由",
-                subtitle = if (!st.connected) "连接后切换" else if (routeExt) "当前：外接扩展屏" else "当前：本机内屏",
+                subtitle = if (!st.connected) "连接后切换" else if (routeExt) "当前：外接扩展屏$autoCrossTag" else "当前：本机内屏$autoCrossTag",
                 icon = ExtVectorIcons.RouteSwap,
                 active = routeExt,
                 onClick = {
@@ -1213,6 +1217,29 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+
+        SmallTitle("双屏排列与鼠标贴边跨屏", insideMargin = PaddingValues(horizontal = 6.dp, vertical = 2.dp))
+        DexDualScreenArrangeCard(
+            selectedPos = dexEdgePos,
+            onSelectPos = { pos ->
+                suppressDaemonSyncUntilMs = android.os.SystemClock.uptimeMillis() + 1800L
+                dexEdgePos = pos
+                Thread {
+                    val applied = BridgeClient.setDexEdgePos(pos)
+                    runOnUiThread {
+                        val finalPos = if (applied >= 0) applied else pos
+                        dexEdgePos = finalPos
+                        Toast.makeText(
+                            this@MainActivity,
+                            "双屏贴边跨屏：${BridgeClient.dexEdgePosLabel(finalPos)}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        BridgeService.refreshFromReceiver(this@MainActivity)
+                        refreshAllState(false)
+                    }
+                }.start()
+            },
+        )
 
         SmallTitle("快捷预设与硬件信号", insideMargin = PaddingValues(horizontal = 6.dp, vertical = 2.dp))
         Card {
