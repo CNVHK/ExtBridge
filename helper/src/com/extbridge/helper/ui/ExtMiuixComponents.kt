@@ -21,7 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,12 +49,16 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import com.extbridge.helper.BridgeClient
+import java.util.Locale
+import kotlin.math.roundToInt
 
 object ExtThemePrefs {
     private const val PREF_NAME = "extbridge_ui_prefs"
@@ -400,6 +406,11 @@ private fun MirrorLayoutVisualCard(
 fun DexDualScreenArrangeCard(
     selectedPos: Int,
     onSelectPos: (Int) -> Unit,
+    dwellMs: Int,
+    cooldownMs: Int,
+    triggerPxX10: Int,
+    deadzonePx: Int,
+    onApplyTuning: (Int, Int, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = MiuixTheme.colorScheme.primary
@@ -412,6 +423,33 @@ fun DexDualScreenArrangeCard(
             4 to "上侧",
         )
     }
+    val speedOptions = remember {
+        listOf(
+            BridgeClient.DEX_EDGE_PRESET_FAST to "快",
+            BridgeClient.DEX_EDGE_PRESET_MEDIUM to "中",
+            BridgeClient.DEX_EDGE_PRESET_SLOW to "慢",
+            BridgeClient.DEX_EDGE_PRESET_CUSTOM to "自定义",
+        )
+    }
+    val matchedPreset = BridgeClient.matchDexEdgePreset(dwellMs, cooldownMs, triggerPxX10, deadzonePx)
+    var customExpanded by remember { mutableStateOf(matchedPreset == BridgeClient.DEX_EDGE_PRESET_CUSTOM) }
+    var draftDwell by remember { mutableIntStateOf(dwellMs) }
+    var draftCooldown by remember { mutableIntStateOf(cooldownMs) }
+    var draftTriggerX10 by remember { mutableIntStateOf(triggerPxX10) }
+    var draftDeadzone by remember { mutableIntStateOf(deadzonePx) }
+
+    LaunchedEffect(dwellMs, cooldownMs, triggerPxX10, deadzonePx) {
+        draftDwell = dwellMs
+        draftCooldown = cooldownMs
+        draftTriggerX10 = triggerPxX10
+        draftDeadzone = deadzonePx
+        if (BridgeClient.matchDexEdgePreset(dwellMs, cooldownMs, triggerPxX10, deadzonePx) == BridgeClient.DEX_EDGE_PRESET_CUSTOM) {
+            customExpanded = true
+        }
+    }
+
+    val activeSpeedIdx = if (customExpanded) BridgeClient.DEX_EDGE_PRESET_CUSTOM else matchedPreset
+    val triggerText = String.format(Locale.US, "%.1f", triggerPxX10 / 10f)
     val activeRuleDesc = when (selectedPos) {
         1 -> "外接屏底边 ⇅ 本机屏顶边自动跨屏，物理键盘焦点同步跟随"
         2 -> "外接屏左边 ⇄ 本机屏右边自动跨屏，物理键盘焦点同步跟随"
@@ -625,6 +663,167 @@ fun DexDualScreenArrangeCard(
             fontSize = 11.5.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
+
+        if (selectedPos != BridgeClient.DEX_EDGE_OFF) {
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.8.dp)
+                    .background(MiuixTheme.colorScheme.dividerLine),
+            )
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "触发速度与边缘判定",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurfaceContainer,
+                )
+                Text(
+                    text = when (activeSpeedIdx) {
+                        BridgeClient.DEX_EDGE_PRESET_FAST -> "灵敏直达"
+                        BridgeClient.DEX_EDGE_PRESET_SLOW -> "稳健防误触"
+                        BridgeClient.DEX_EDGE_PRESET_CUSTOM -> "自定义参数"
+                        else -> "标准均衡"
+                    },
+                    fontSize = 11.5.sp,
+                    color = accent,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                speedOptions.forEach { (presetIdx, label) ->
+                    val active = (activeSpeedIdx == presetIdx)
+                    TextButton(
+                        text = label,
+                        onClick = {
+                            if (presetIdx == BridgeClient.DEX_EDGE_PRESET_CUSTOM) {
+                                customExpanded = true
+                            } else {
+                                customExpanded = false
+                                val p = BridgeClient.DEX_EDGE_PRESET_VALUES[presetIdx]
+                                draftDwell = p[0]
+                                draftCooldown = p[1]
+                                draftTriggerX10 = p[2]
+                                draftDeadzone = p[3]
+                                onApplyTuning(p[0], p[1], p[2], p[3])
+                            }
+                        },
+                        colors = if (active) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
+                        insideMargin = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "当前：驻留 ${dwellMs}ms · 冷却 ${cooldownMs}ms · 边缘 ${triggerText}px · 四角死区 ${deadzonePx}px",
+                fontSize = 11.5.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+
+            if (customExpanded) {
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                        .padding(vertical = 4.dp),
+                ) {
+                    SliderPreference(
+                        title = "贴边驻留时间",
+                        summary = "贴边保持多久后触发跨屏（0ms 即碰即切）",
+                        value = draftDwell.coerceIn(0, 400).toFloat(),
+                        valueRange = 0f..400f,
+                        valueText = "${draftDwell} ms",
+                        showKeyPoints = true,
+                        keyPoints = listOf(35f, 95f, 180f, 300f),
+                        onValueChange = { v ->
+                            draftDwell = ((v / 5f).roundToInt() * 5).coerceIn(0, 400)
+                        },
+                    )
+                    SliderPreference(
+                        title = "跨屏防回弹冷却",
+                        summary = "切屏后短时间锁定边界，防止来回抖动",
+                        value = draftCooldown.coerceIn(100, 1000).toFloat(),
+                        valueRange = 100f..1000f,
+                        valueText = "${draftCooldown} ms",
+                        showKeyPoints = true,
+                        keyPoints = listOf(220f, 380f, 560f, 800f),
+                        onValueChange = { v ->
+                            draftCooldown = ((v / 20f).roundToInt() * 20).coerceIn(100, 1000)
+                        },
+                    )
+                    SliderPreference(
+                        title = "边缘触发宽度",
+                        summary = "距离拼接边多近算贴边（越大越易触发）",
+                        value = (draftTriggerX10.coerceIn(10, 120) / 10f),
+                        valueRange = 1.0f..12.0f,
+                        valueText = "${String.format(Locale.US, "%.1f", draftTriggerX10 / 10f)} px",
+                        showKeyPoints = true,
+                        keyPoints = listOf(1.5f, 2.5f, 4.0f, 8.0f),
+                        onValueChange = { v ->
+                            draftTriggerX10 = ((v * 2f).roundToInt() * 5).coerceIn(10, 120)
+                        },
+                    )
+                    SliderPreference(
+                        title = "四角防误触死区",
+                        summary = "两端角落保留区，避免点关闭/开始按钮误跳屏",
+                        value = draftDeadzone.coerceIn(0, 80).toFloat(),
+                        valueRange = 0f..80f,
+                        valueText = "${draftDeadzone} px",
+                        showKeyPoints = true,
+                        keyPoints = listOf(0f, 16f, 24f, 40f, 64f),
+                        onValueChange = { v ->
+                            draftDeadzone = ((v / 4f).roundToInt() * 4).coerceIn(0, 80)
+                        },
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TextButton(
+                            text = "应用自定义参数",
+                            onClick = {
+                                onApplyTuning(draftDwell, draftCooldown, draftTriggerX10, draftDeadzone)
+                            },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.weight(1.25f),
+                        )
+                        TextButton(
+                            text = "恢复标准默认",
+                            onClick = {
+                                val defP = BridgeClient.DEX_EDGE_PRESET_VALUES[BridgeClient.DEX_EDGE_PRESET_MEDIUM]
+                                draftDwell = defP[0]
+                                draftCooldown = defP[1]
+                                draftTriggerX10 = defP[2]
+                                draftDeadzone = defP[3]
+                                customExpanded = false
+                                onApplyTuning(defP[0], defP[1], defP[2], defP[3])
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

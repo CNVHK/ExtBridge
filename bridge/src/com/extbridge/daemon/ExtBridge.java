@@ -248,13 +248,18 @@ public class ExtBridge implements Runnable {
     private static final int DEX_EDGE_LEFT = 2;
     private static final int DEX_EDGE_RIGHT = 3;
     private static final int DEX_EDGE_TOP = 4;
-    private static final float DEX_EDGE_TRIGGER_PX = 2.5f;
-    private static final float DEX_EDGE_REARM_PX = 16.0f;
-    private static final float DEX_ENTRY_INWARD_PX = 24.0f;
-    private static final long DEX_EDGE_DWELL_MS = 95L;
-    private static final long DEX_CROSS_COOLDOWN_MS = 380L;
+    private static final float DEX_EDGE_REARM_MIN_PX = 16.0f;
+    private static final float DEX_ENTRY_INWARD_MIN_PX = 24.0f;
+    private static final int DEX_EDGE_DWELL_DEFAULT_MS = 95;
+    private static final int DEX_CROSS_COOLDOWN_DEFAULT_MS = 380;
+    private static final int DEX_EDGE_TRIGGER_DEFAULT_X10 = 25; // 2.5 px
+    private static final int DEX_CORNER_DEADZONE_DEFAULT_PX = 24;
     private static final Object sDexEdgeLock = new Object();
     private static volatile int sDexEdgePos = DEX_EDGE_OFF;
+    private static volatile int sDexEdgeDwellMs = DEX_EDGE_DWELL_DEFAULT_MS;
+    private static volatile int sDexCrossCooldownMs = DEX_CROSS_COOLDOWN_DEFAULT_MS;
+    private static volatile int sDexEdgeTriggerPxX10 = DEX_EDGE_TRIGGER_DEFAULT_X10;
+    private static volatile int sDexCornerDeadzonePx = DEX_CORNER_DEADZONE_DEFAULT_PX;
     private static volatile Runnable sDexEdgePollTask;
     private static volatile long sDexCrossCooldownUntilMs = 0L;
     private static volatile boolean sDexEdgeArmed = false;
@@ -836,6 +841,12 @@ public class ExtBridge implements Runnable {
                         int ep = Integer.parseInt(parts[8].trim());
                         if (ep >= DEX_EDGE_OFF && ep <= DEX_EDGE_TOP) sDexEdgePos = ep;
                     }
+                    if (parts.length >= 13) {
+                        sDexEdgeDwellMs = Math.max(0, Math.min(400, Integer.parseInt(parts[9].trim())));
+                        sDexCrossCooldownMs = Math.max(100, Math.min(1000, Integer.parseInt(parts[10].trim())));
+                        sDexEdgeTriggerPxX10 = Math.max(10, Math.min(120, Integer.parseInt(parts[11].trim())));
+                        sDexCornerDeadzonePx = Math.max(0, Math.min(80, Integer.parseInt(parts[12].trim())));
+                    }
                 }
             }
         } catch (Throwable ignored) {}
@@ -953,7 +964,7 @@ public class ExtBridge implements Runnable {
     private static void saveConf() {
         try (FileWriter fw = new FileWriter(CONF_PATH, false)) {
             int persistMode = 0;
-            fw.write(sVirtW + "," + sVirtH + "," + sVirtDpi + "," + sVirtFps + "," + sFullscreenPolicy + "," + sVirtRot + "," + persistMode + "," + sMirrorSideMode + "," + sDexEdgePos + "\n");
+            fw.write(sVirtW + "," + sVirtH + "," + sVirtDpi + "," + sVirtFps + "," + sFullscreenPolicy + "," + sVirtRot + "," + persistMode + "," + sMirrorSideMode + "," + sDexEdgePos + "," + sDexEdgeDwellMs + "," + sDexCrossCooldownMs + "," + sDexEdgeTriggerPxX10 + "," + sDexCornerDeadzonePx + "\n");
         } catch (Throwable ignored) {}
     }
 
@@ -1900,8 +1911,11 @@ public class ExtBridge implements Runnable {
         if (targetW <= 0 || targetH <= 0) return;
 
         float ratio = Math.max(0.02f, Math.min(0.98f, Float.isFinite(rawParallelRatio) ? rawParallelRatio : 0.5f));
-        float inwardX = Math.min(DEX_ENTRY_INWARD_PX, targetW * 0.15f);
-        float inwardY = Math.min(DEX_ENTRY_INWARD_PX, targetH * 0.15f);
+        float triggerPx = sDexEdgeTriggerPxX10 / 10.0f;
+        float rearmPx = Math.max(DEX_EDGE_REARM_MIN_PX, triggerPx + 8.0f);
+        float entryInwardPx = Math.max(DEX_ENTRY_INWARD_MIN_PX, rearmPx + 8.0f);
+        float inwardX = Math.min(entryInwardPx, targetW * 0.15f);
+        float inwardY = Math.min(entryInwardPx, targetH * 0.15f);
         float tx, ty;
         if (exitEdge == DEX_EDGE_BOTTOM) {
             // Left monitor bottom -> enter phone top
@@ -1929,7 +1943,7 @@ public class ExtBridge implements Runnable {
             sDexEdgeEnterMs = 0L;
             sDexHasLastPos = false;
             sDexLastPollDisp = targetDisp;
-            sDexCrossCooldownUntilMs = now + DEX_CROSS_COOLDOWN_MS;
+            sDexCrossCooldownUntilMs = now + sDexCrossCooldownMs;
         }
 
         if (targetDisp == sVdId) {
@@ -2049,19 +2063,26 @@ public class ExtBridge implements Runnable {
                                         parallelLen = curH;
                                     }
 
-                                    if (distToEdge >= DEX_EDGE_REARM_PX) {
+                                    float triggerPx = sDexEdgeTriggerPxX10 / 10.0f;
+                                    float rearmPx = Math.max(DEX_EDGE_REARM_MIN_PX, triggerPx + 8.0f);
+                                    if (distToEdge >= rearmPx) {
                                         sDexEdgeArmed = true;
                                         sDexEdgeEnterMs = 0L;
                                     } else {
-                                        float cornerPad = Math.min(24f, parallelLen * 0.08f);
-                                        boolean inCorner = (parallelLen > 200f)
+                                        float cornerPad = Math.min((float) sDexCornerDeadzonePx, parallelLen * 0.18f);
+                                        boolean inCorner = (cornerPad > 0f) && (parallelLen > 200f)
                                                 && (parallelCoord < cornerPad || parallelCoord > (parallelLen - cornerPad));
-                                        boolean atEdge = (distToEdge <= DEX_EDGE_TRIGGER_PX) && !inCorner;
+                                        boolean atEdge = (distToEdge <= triggerPx) && !inCorner;
                                         if (atEdge && sDexEdgeArmed && now >= sDexCrossCooldownUntilMs) {
-                                            if (sDexEdgeEnterMs == 0L) {
+                                            int dwellMs = sDexEdgeDwellMs;
+                                            if (dwellMs <= 0) {
+                                                float ratio = parallelCoord / Math.max(1f, parallelLen - 1f);
+                                                performDexEdgeCross(onExt, ratio, triggerEdge);
+                                                lastActiveMoveMs = SystemClock.uptimeMillis();
+                                            } else if (sDexEdgeEnterMs == 0L) {
                                                 sDexEdgeEnterMs = now;
                                                 lastActiveMoveMs = now;
-                                            } else if (now - sDexEdgeEnterMs >= DEX_EDGE_DWELL_MS) {
+                                            } else if (now - sDexEdgeEnterMs >= dwellMs) {
                                                 float ratio = parallelCoord / Math.max(1f, parallelLen - 1f);
                                                 performDexEdgeCross(onExt, ratio, triggerEdge);
                                                 lastActiveMoveMs = SystemClock.uptimeMillis();
@@ -4258,7 +4279,7 @@ public class ExtBridge implements Runnable {
             }
             if (code == 10) {
                 sInputToExt = (sInputToExt == 0) ? 1 : 0;
-                resetDexEdgeTracking(SystemClock.uptimeMillis(), DEX_CROSS_COOLDOWN_MS);
+                resetDexEdgeTracking(SystemClock.uptimeMillis(), sDexCrossCooldownMs);
                 syncInput();
                 if (reply != null) reply.writeInt(sInputToExt);
                 return true;
@@ -4330,6 +4351,10 @@ public class ExtBridge implements Runnable {
                     reply.writeInt(g.mirW);
                     reply.writeInt(g.mirH);
                     reply.writeInt(sDexEdgePos);
+                    reply.writeInt(sDexEdgeDwellMs);
+                    reply.writeInt(sDexCrossCooldownMs);
+                    reply.writeInt(sDexEdgeTriggerPxX10);
+                    reply.writeInt(sDexCornerDeadzonePx);
                 }
                 return true;
             } else if (code == 16) {
@@ -4380,7 +4405,7 @@ public class ExtBridge implements Runnable {
             } else if (code == 19) {
                 int mode = data.readInt();
                 sInputToExt = (mode != 0) ? 1 : 0;
-                resetDexEdgeTracking(SystemClock.uptimeMillis(), DEX_CROSS_COOLDOWN_MS);
+                resetDexEdgeTracking(SystemClock.uptimeMillis(), sDexCrossCooldownMs);
                 syncInput();
                 if (reply != null) reply.writeInt(sInputToExt);
                 return true;
@@ -4655,6 +4680,30 @@ public class ExtBridge implements Runnable {
                     notifyHelperSync();
                 }
                 if (reply != null) reply.writeInt(sDexEdgePos);
+                return true;
+            } else if (code == 46) {
+                int dwell = Math.max(0, Math.min(400, data.readInt()));
+                int cooldown = Math.max(100, Math.min(1000, data.readInt()));
+                int triggerX10 = Math.max(10, Math.min(120, data.readInt()));
+                int deadzone = Math.max(0, Math.min(80, data.readInt()));
+                boolean changed = (dwell != sDexEdgeDwellMs)
+                        || (cooldown != sDexCrossCooldownMs)
+                        || (triggerX10 != sDexEdgeTriggerPxX10)
+                        || (deadzone != sDexCornerDeadzonePx);
+                sDexEdgeDwellMs = dwell;
+                sDexCrossCooldownMs = cooldown;
+                sDexEdgeTriggerPxX10 = triggerX10;
+                sDexCornerDeadzonePx = deadzone;
+                if (changed) {
+                    saveConf();
+                    notifyHelperSync();
+                }
+                if (reply != null) {
+                    reply.writeInt(sDexEdgeDwellMs);
+                    reply.writeInt(sDexCrossCooldownMs);
+                    reply.writeInt(sDexEdgeTriggerPxX10);
+                    reply.writeInt(sDexCornerDeadzonePx);
+                }
                 return true;
             } else if (code == 99) {
                 sShuttingDown = true;
